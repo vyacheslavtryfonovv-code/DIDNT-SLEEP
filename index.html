@@ -171,9 +171,21 @@
             border: 1px solid var(--card-border);
             color: #fff;
         }
-        .btn-green {
-            background: var(--green);
-            color: #000;
+        .btn-danger {
+            background: rgba(239, 68, 68, 0.15);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: #f87171;
+        }
+        .btn-del-small {
+            background: none;
+            border: none;
+            color: var(--muted);
+            font-size: 14px;
+            cursor: pointer;
+            padding: 4px 8px;
+        }
+        .btn-del-small:hover {
+            color: var(--red);
         }
         .item-row {
             display: flex;
@@ -325,6 +337,7 @@
                 <button class="btn btn-outline" onclick="sendDailyReport()">Отчёт в ТГ 📤</button>
             </div>
             <button class="btn btn-outline" style="margin-top:10px" onclick="syncFromCloud()">Обновить данные из облака 🔄</button>
+            <button class="btn btn-danger" style="margin-top:10px" onclick="clearAllCloudData()">Удалить все данные из облака 🗑️</button>
         </div>
     </div>
 
@@ -402,11 +415,18 @@
 </div>
 
 <script>
-    // НАСТРОЙКИ SUPABASE
     const SUPABASE_URL = "https://pwymdtcbnktsyhmxghio.supabase.co";
-    const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB3eW1kdGNibmt0c3lobXhnaGlvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMDIxNDAsImV4cCI6MjExMjY3ODE0MH0.yO3ypZULBTMcTeJeRHDg6SjVnQlWn0BFpY1Yhcb6t7c";
+    const SUPABASE_KEY = "sb_publishable_OXg1z5tVos7P7Q2AUYHSXw_xzBEnEiM";
 
-    // ЛОКАЛЬНОЕ СОСТОЯНИЕ
+    function getSbHeaders(extra = {}) {
+        const key = SUPABASE_KEY.trim();
+        const h = { 'apikey': key, ...extra };
+        if (key.startsWith('eyJ')) {
+            h['Authorization'] = `Bearer ${key}`;
+        }
+        return h;
+    }
+
     let state = JSON.parse(localStorage.getItem('ds_state_v2')) || {
         xp: 0,
         habits: [
@@ -430,29 +450,23 @@
         renderAll();
     }
 
-    // Сброс галочек привычек при наступлении нового дня
     if (state.lastDate !== new Date().toDateString()) {
         state.habits.forEach(h => h.done = false);
         state.lastDate = new Date().toDateString();
         saveState();
     }
 
-    // Загрузка сохранённых настроек Telegram
     window.addEventListener('DOMContentLoaded', () => {
         document.getElementById('today-date').innerText = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
-        const savedToken = localStorage.getItem('ds_tg_token') || '';
-        const savedChat = localStorage.getItem('ds_tg_chatid') || '';
-        document.getElementById('tg-token').value = savedToken;
-        document.getElementById('tg-chatid').value = savedChat;
+        document.getElementById('tg-token').value = localStorage.getItem('ds_tg_token') || '';
+        document.getElementById('tg-chatid').value = localStorage.getItem('ds_tg_chatid') || '';
         renderAll();
         syncFromCloud();
     });
 
     function saveTgSettings() {
-        const token = document.getElementById('tg-token').value.trim();
-        const chatid = document.getElementById('tg-chatid').value.trim();
-        localStorage.setItem('ds_tg_token', token);
-        localStorage.setItem('ds_tg_chatid', chatid);
+        localStorage.setItem('ds_tg_token', document.getElementById('tg-token').value.trim());
+        localStorage.setItem('ds_tg_chatid', document.getElementById('tg-chatid').value.trim());
         showToast("Настройки Telegram сохранены!");
     }
 
@@ -468,7 +482,6 @@
         saveState();
     }
 
-    // ПРИВЫЧКИ
     function addHabit() {
         const inp = document.getElementById('new-habit-input');
         const val = inp.value.trim();
@@ -477,6 +490,12 @@
         inp.value = '';
         saveState();
         showToast("Привычка добавлена");
+    }
+
+    function deleteHabit(id) {
+        state.habits = state.habits.filter(h => h.id !== id);
+        saveState();
+        showToast("Привычка удалена");
     }
 
     function toggleHabit(id) {
@@ -492,17 +511,11 @@
         saveState();
     }
 
-    // ОБЛАКО SUPABASE
     async function uploadFileToStorage(file) {
-        if (!SUPABASE_KEY || SUPABASE_KEY.includes("ВСТАВЬ")) return null;
         const cleanName = Date.now() + "_" + file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const res = await fetch(`${SUPABASE_URL}/storage/v1/object/ds_files/${cleanName}`, {
             method: 'POST',
-            headers: {
-                'apikey': SUPABASE_KEY,
-                'Authorization': `Bearer ${SUPABASE_KEY}`,
-                'Content-Type': file.type || 'application/octet-stream'
-            },
+            headers: getSbHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
             body: file
         });
         if (!res.ok) return null;
@@ -510,32 +523,28 @@
     }
 
     async function pushToCloud(item) {
-        state.cloudItems.unshift({ ...item, id: Date.now(), created_at: new Date().toISOString() });
+        const tempId = Date.now();
+        state.cloudItems.unshift({ ...item, id: tempId, created_at: new Date().toISOString() });
         saveState();
-        if (!SUPABASE_KEY || SUPABASE_KEY.includes("ВСТАВЬ")) return;
-        await fetch(`${SUPABASE_URL}/rest/v1/ds_items`, {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items`, {
             method: 'POST',
-            headers: {
-                'apikey': SUPABASE_KEY,
-                'Authorization': `Bearer ${SUPABASE_KEY}`,
-                'Content-Type': 'application/json',
-                'Prefer': 'return=minimal'
-            },
+            headers: getSbHeaders({ 'Content-Type': 'application/json', 'Prefer': 'return=representation' }),
             body: JSON.stringify(item)
         });
+        if (res.ok) {
+            const inserted = await res.json();
+            if (inserted && inserted[0]) {
+                const idx = state.cloudItems.findIndex(x => x.id === tempId);
+                if (idx !== -1) state.cloudItems[idx] = inserted[0];
+                saveState();
+            }
+        }
     }
 
     async function syncFromCloud() {
-        if (!SUPABASE_KEY || SUPABASE_KEY.includes("ВСТАВЬ")) {
-            document.getElementById('cloud-dot').style.background = '#f59e0b';
-            return;
-        }
         try {
             const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?select=*&order=created_at.desc&limit=50`, {
-                headers: {
-                    'apikey': SUPABASE_KEY,
-                    'Authorization': `Bearer ${SUPABASE_KEY}`
-                }
+                headers: getSbHeaders()
             });
             if (res.ok) {
                 const data = await res.json();
@@ -551,7 +560,36 @@
         }
     }
 
-    // ТЕЛО
+    async function deleteCloudItem(id) {
+        state.cloudItems = state.cloudItems.filter(i => i.id !== id);
+        saveState();
+        try {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?id=eq.${id}`, {
+                method: 'DELETE',
+                headers: getSbHeaders()
+            });
+            if (res.ok) showToast("Запись удалена из облака");
+        } catch (e) {
+            showToast("Ошибка удаления из облака");
+        }
+    }
+
+    async function clearAllCloudData() {
+        if (!confirm("Точно удалить ВСЕ записи (финансы, замеры, музыку) из облака и сбросить прогресс?")) return;
+        state.cloudItems = [];
+        state.xp = 0;
+        saveState();
+        try {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?id=gt.0`, {
+                method: 'DELETE',
+                headers: getSbHeaders()
+            });
+            if (res.ok) showToast("Все данные из облака удалены! 🗑️");
+        } catch (e) {
+            showToast("Нет связи с облаком");
+        }
+    }
+
     async function saveBodyEntry() {
         const weight = document.getElementById('body-weight').value;
         const chest = document.getElementById('body-chest').value.trim();
@@ -584,7 +622,6 @@
         showToast("+30 XP · Замер сохранён!");
     }
 
-    // ФИНАНСЫ
     async function addFinance() {
         const type = document.getElementById('fin-type').value;
         const amount = parseFloat(document.getElementById('fin-amount').value);
@@ -606,7 +643,6 @@
         showToast("+10 XP · Записано!");
     }
 
-    // МУЗЫКА
     async function saveMusicEntry() {
         const title = document.getElementById('music-title').value.trim() || 'Новая демка';
         const lyrics = document.getElementById('music-lyrics').value.trim();
@@ -636,7 +672,6 @@
         showToast("+20 XP · Сохранено в Music Vault!");
     }
 
-    // ОТЧЁТ В TELEGRAM
     async function sendDailyReport() {
         const token = localStorage.getItem('ds_tg_token');
         const chatId = localStorage.getItem('ds_tg_chatid');
@@ -666,7 +701,6 @@
         else showToast("Ошибка отправки: проверь Token/ID");
     }
 
-    // ОТРИСОВКА ИНТЕРФЕЙСА
     function renderAll() {
         const lvl = Math.floor(state.xp / 100) + 1;
         const progress = state.xp % 100;
@@ -674,19 +708,20 @@
         document.getElementById('xp-num').innerText = state.xp;
         document.getElementById('xp-fill').style.width = progress + '%';
 
-        // Привычки
         const doneCount = state.habits.filter(h => h.done).length;
         document.getElementById('home-habits-stat').innerText = `${doneCount}/${state.habits.length}`;
         const habitsHtml = state.habits.map(h => `
             <div class="item-row">
                 <span style="${h.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${h.title}</span>
-                <div class="habit-check ${h.done ? 'done' : ''}" onclick="toggleHabit(${h.id})">${h.done ? '✓' : ''}</div>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <div class="habit-check ${h.done ? 'done' : ''}" onclick="toggleHabit(${h.id})">${h.done ? '✓' : ''}</div>
+                    <button class="btn-del-small" onclick="deleteHabit(${h.id})">✕</button>
+                </div>
             </div>
         `).join('');
         document.getElementById('home-habits-list').innerHTML = habitsHtml || '<div style="color:var(--muted);font-size:13px">Нет привычек</div>';
         document.getElementById('habits-full-list').innerHTML = habitsHtml;
 
-        // Финансы
         const finItems = state.cloudItems.filter(i => i.category === 'finance');
         const balance = finItems.reduce((sum, i) => sum + (parseFloat(i.amount) || 0), 0);
         document.getElementById('home-balance').innerText = `${balance.toFixed(2)} €`;
@@ -696,13 +731,15 @@
                     <div style="font-weight:600;font-size:14px">${f.title}</div>
                     <div style="font-size:11px;color:var(--muted)">${new Date(f.created_at).toLocaleDateString('ru-RU')}</div>
                 </div>
-                <div style="font-weight:700;color:${f.amount >= 0 ? 'var(--green)' : 'var(--red)'}">
-                    ${f.amount >= 0 ? '+' : ''}${parseFloat(f.amount).toFixed(2)} €
+                <div style="display:flex;align-items:center;gap:8px">
+                    <div style="font-weight:700;color:${f.amount >= 0 ? 'var(--green)' : 'var(--red)'}">
+                        ${f.amount >= 0 ? '+' : ''}${parseFloat(f.amount).toFixed(2)} €
+                    </div>
+                    <button class="btn-del-small" onclick="deleteCloudItem(${f.id})">✕</button>
                 </div>
             </div>
         `).join('') || '<div style="color:var(--muted);font-size:13px">Операций пока нет</div>';
 
-        // Тело
         const bodyItems = state.cloudItems.filter(i => i.category === 'body');
         const lastWeight = bodyItems.find(b => b.amount);
         document.getElementById('home-weight').innerText = lastWeight ? `${lastWeight.amount} кг` : '— кг';
@@ -710,7 +747,10 @@
             <div class="card">
                 <div class="card-title">
                     <span>${b.amount ? b.amount + ' кг' : b.title}</span>
-                    <span>${new Date(b.created_at).toLocaleDateString('ru-RU')}</span>
+                    <div>
+                        <span>${new Date(b.created_at).toLocaleDateString('ru-RU')}</span>
+                        <button class="btn-del-small" onclick="deleteCloudItem(${b.id})">✕</button>
+                    </div>
                 </div>
                 ${b.title && b.amount ? `<div style="font-size:13px;margin-bottom:4px">${b.title}</div>` : ''}
                 ${b.extra_text ? `<div style="font-size:13px;color:var(--muted)">${b.extra_text}</div>` : ''}
@@ -718,13 +758,15 @@
             </div>
         `).join('');
 
-        // Музыка
         const musicItems = state.cloudItems.filter(i => i.category === 'music');
         document.getElementById('music-list').innerHTML = musicItems.map(m => `
             <div class="card">
                 <div class="card-title">
                     <span>🎵 ${m.title}</span>
-                    <span>${new Date(m.created_at).toLocaleDateString('ru-RU')}</span>
+                    <div>
+                        <span>${new Date(m.created_at).toLocaleDateString('ru-RU')}</span>
+                        <button class="btn-del-small" onclick="deleteCloudItem(${m.id})">✕</button>
+                    </div>
                 </div>
                 ${m.extra_text ? `<div style="font-size:13px;white-space:pre-wrap;color:#d4d4d8">${m.extra_text}</div>` : ''}
                 ${m.file_url ? `<audio controls src="${m.file_url}"></audio>` : ''}
