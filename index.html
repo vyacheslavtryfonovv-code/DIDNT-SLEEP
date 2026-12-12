@@ -7,6 +7,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="DIDN'T SLEEP">
     <link rel="manifest" href="manifest.json">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <title>DIDN'T SLEEP — Life OS</title>
     <style>
         :root {
@@ -282,18 +283,41 @@
             display: none;
             box-shadow: 0 4px 20px rgba(0,0,0,0.5);
         }
+        .auth-screen {
+            position: fixed;
+            inset: 0;
+            background: var(--bg);
+            z-index: 500;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            padding: 24px;
+        }
     </style>
 </head>
 <body>
 
 <div id="toast" class="toast">Сохранено!</div>
 
+<!-- Экран входа, если открыто впервые без ссылки из бота -->
+<div id="auth-screen" class="auth-screen">
+    <div style="max-width:400px;margin:0 auto;width:100%">
+        <div class="logo-box" style="width:48px;height:48px;font-size:20px;margin-bottom:16px">DS</div>
+        <h2 style="font-size:24px;margin-bottom:8px">Вход в DIDN'T SLEEP</h2>
+        <p style="font-size:14px;color:var(--muted);margin-bottom:20px">
+            Введи свой <b>Telegram ID</b> (или любое уникальное слово-логин), чтобы открыть свой личный кабинет. Узнать ID можно в боте по команде /start.
+        </p>
+        <input type="text" id="login-uid-input" placeholder="Твой Telegram ID или уникальный логин">
+        <button class="btn" onclick="loginWithUid()">Войти в личный профиль</button>
+    </div>
+</div>
+
 <div class="header">
     <div class="brand">
         <div class="logo-box">DS</div>
         <div>
             <div class="brand-title">DIDN'T SLEEP</div>
-            <div class="brand-sub">Build yourself. Every day.</div>
+            <div class="brand-sub" id="user-badge">ID: —</div>
         </div>
     </div>
     <div class="xp-badge">
@@ -308,7 +332,7 @@
     <div id="tab-home" class="section active">
         <div class="card">
             <div class="card-title">
-                <span><span class="status-dot" id="cloud-dot"></span>Статус облака</span>
+                <span><span class="status-dot" id="cloud-dot"></span>Личное облако</span>
                 <span id="today-date"></span>
             </div>
             <div class="grid-2">
@@ -329,15 +353,15 @@
         </div>
 
         <div class="card">
-            <div class="card-title"><span>Настройки и синхронизация Telegram</span></div>
-            <input type="text" id="tg-token" placeholder="Bot Token от @BotFather">
-            <input type="text" id="tg-chatid" placeholder="Твой Chat ID (узнать у @userinfobot)">
+            <div class="card-title"><span>Аккаунт и Telegram</span></div>
+            <input type="text" id="tg-chatid" placeholder="Твой личный ID аккаунта (Telegram ID)">
+            <input type="text" id="tg-token" placeholder="Bot Token (необязательно, для кнопки Отчёт)">
             <div class="grid-2">
-                <button class="btn" onclick="saveTgSettings()">Сохранить настройки</button>
+                <button class="btn" onclick="saveTgSettings()">Сохранить ID / Токен</button>
                 <button class="btn btn-outline" onclick="sendDailyReport()">Отчёт в ТГ 📤</button>
             </div>
             <button class="btn btn-outline" style="margin-top:10px" onclick="syncFromCloud()">Обновить данные из облака 🔄</button>
-            <button class="btn btn-danger" style="margin-top:10px" onclick="clearAllCloudData()">Удалить все данные из облака 🗑️</button>
+            <button class="btn btn-danger" style="margin-top:10px" onclick="clearMyCloudData()">Очистить МОИ данные из облака 🗑️</button>
         </div>
     </div>
 
@@ -418,6 +442,23 @@
     const SUPABASE_URL = "https://pwymdtcbnktsyhmxghio.supabase.co";
     const SUPABASE_KEY = "sb_publishable_OXg1z5tVos7P7Q2AUYHSXw_xzBEnEiM";
 
+    function resolveUserId() {
+        const params = new URLSearchParams(window.location.search);
+        const urlUid = params.get('uid');
+        if (urlUid) {
+            localStorage.setItem('ds_tg_chatid', urlUid.trim());
+            return urlUid.trim();
+        }
+        if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe?.user?.id) {
+            const tgUid = String(window.Telegram.WebApp.initDataUnsafe.user.id);
+            localStorage.setItem('ds_tg_chatid', tgUid);
+            return tgUid;
+        }
+        return localStorage.getItem('ds_tg_chatid') || '';
+    }
+
+    let currentUid = resolveUserId();
+
     function getSbHeaders(extra = {}) {
         const key = SUPABASE_KEY.trim();
         const h = { 'apikey': key, ...extra };
@@ -427,12 +468,16 @@
         return h;
     }
 
-    let state = JSON.parse(localStorage.getItem('ds_state_v2')) || {
+    function getStorageKey() {
+        return `ds_state_v3_${currentUid || 'guest'}`;
+    }
+
+    let state = JSON.parse(localStorage.getItem(getStorageKey())) || {
         xp: 0,
         habits: [
             { id: 1, title: "Подъём по режиму", done: false },
             { id: 2, title: "Тренировка / активность", done: false },
-            { id: 3, title: "Работа над музыкой / проектом", done: false }
+            { id: 3, title: "Работа над проектом", done: false }
         ],
         lastDate: new Date().toDateString(),
         cloudItems: []
@@ -446,28 +491,63 @@
     }
 
     function saveState() {
-        localStorage.setItem('ds_state_v2', JSON.stringify(state));
+        localStorage.setItem(getStorageKey(), JSON.stringify(state));
         renderAll();
     }
 
-    if (state.lastDate !== new Date().toDateString()) {
-        state.habits.forEach(h => h.done = false);
-        state.lastDate = new Date().toDateString();
-        saveState();
+    function loginWithUid() {
+        const val = document.getElementById('login-uid-input').value.trim();
+        if (!val) return;
+        currentUid = val;
+        localStorage.setItem('ds_tg_chatid', currentUid);
+        document.getElementById('auth-screen').style.display = 'none';
+        document.getElementById('tg-chatid').value = currentUid;
+        document.getElementById('user-badge').innerText = `ID: ${currentUid}`;
+        state = JSON.parse(localStorage.getItem(getStorageKey())) || {
+            xp: 0,
+            habits: [
+                { id: 1, title: "Подъём по режиму", done: false },
+                { id: 2, title: "Тренировка / активность", done: false }
+            ],
+            lastDate: new Date().toDateString(),
+            cloudItems: []
+        };
+        renderAll();
+        syncFromCloud();
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+        if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.expand();
+        }
         document.getElementById('today-date').innerText = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+        if (!currentUid) {
+            document.getElementById('auth-screen').style.display = 'flex';
+        } else {
+            document.getElementById('user-badge').innerText = `ID: ${currentUid}`;
+            document.getElementById('tg-chatid').value = currentUid;
+        }
         document.getElementById('tg-token').value = localStorage.getItem('ds_tg_token') || '';
-        document.getElementById('tg-chatid').value = localStorage.getItem('ds_tg_chatid') || '';
+        if (state.lastDate !== new Date().toDateString()) {
+            state.habits.forEach(h => h.done = false);
+            state.lastDate = new Date().toDateString();
+            saveState();
+        }
         renderAll();
-        syncFromCloud();
+        if (currentUid) syncFromCloud();
     });
 
     function saveTgSettings() {
+        const newUid = document.getElementById('tg-chatid').value.trim();
         localStorage.setItem('ds_tg_token', document.getElementById('tg-token').value.trim());
-        localStorage.setItem('ds_tg_chatid', document.getElementById('tg-chatid').value.trim());
-        showToast("Настройки Telegram сохранены!");
+        if (newUid && newUid !== currentUid) {
+            currentUid = newUid;
+            localStorage.setItem('ds_tg_chatid', currentUid);
+            document.getElementById('user-badge').innerText = `ID: ${currentUid}`;
+            state.cloudItems = [];
+            syncFromCloud();
+        }
+        showToast("Профиль обновлён!");
     }
 
     function switchTab(tab, el) {
@@ -512,7 +592,7 @@
     }
 
     async function uploadFileToStorage(file) {
-        const cleanName = Date.now() + "_" + file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const cleanName = `${currentUid}_${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
         const res = await fetch(`${SUPABASE_URL}/storage/v1/object/ds_files/${cleanName}`, {
             method: 'POST',
             headers: getSbHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
@@ -523,13 +603,14 @@
     }
 
     async function pushToCloud(item) {
+        const payload = { ...item, user_id: currentUid || 'guest' };
         const tempId = Date.now();
-        state.cloudItems.unshift({ ...item, id: tempId, created_at: new Date().toISOString() });
+        state.cloudItems.unshift({ ...payload, id: tempId, created_at: new Date().toISOString() });
         saveState();
         const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items`, {
             method: 'POST',
             headers: getSbHeaders({ 'Content-Type': 'application/json', 'Prefer': 'return=representation' }),
-            body: JSON.stringify(item)
+            body: JSON.stringify(payload)
         });
         if (res.ok) {
             const inserted = await res.json();
@@ -542,8 +623,9 @@
     }
 
     async function syncFromCloud() {
+        if (!currentUid) return;
         try {
-            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?select=*&order=created_at.desc&limit=50`, {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?user_id=eq.${encodeURIComponent(currentUid)}&select=*&order=created_at.desc&limit=100`, {
                 headers: getSbHeaders()
             });
             if (res.ok) {
@@ -553,7 +635,7 @@
                 if (totalCloudXp > state.xp) state.xp = totalCloudXp;
                 document.getElementById('cloud-dot').style.background = '#10b981';
                 saveState();
-                showToast("Синхронизировано с облаком");
+                showToast("Синхронизировано!");
             }
         } catch (e) {
             document.getElementById('cloud-dot').style.background = '#ef4444';
@@ -564,27 +646,27 @@
         state.cloudItems = state.cloudItems.filter(i => i.id !== id);
         saveState();
         try {
-            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?id=eq.${id}`, {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?id=eq.${id}&user_id=eq.${encodeURIComponent(currentUid)}`, {
                 method: 'DELETE',
                 headers: getSbHeaders()
             });
-            if (res.ok) showToast("Запись удалена из облака");
+            if (res.ok) showToast("Запись удалена");
         } catch (e) {
-            showToast("Ошибка удаления из облака");
+            showToast("Ошибка удаления");
         }
     }
 
-    async function clearAllCloudData() {
-        if (!confirm("Точно удалить ВСЕ записи (финансы, замеры, музыку) из облака и сбросить прогресс?")) return;
+    async function clearMyCloudData() {
+        if (!confirm("Удалить ВСЕ твои личные записи из облака?")) return;
         state.cloudItems = [];
         state.xp = 0;
         saveState();
         try {
-            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?id=gt.0`, {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/ds_items?user_id=eq.${encodeURIComponent(currentUid)}`, {
                 method: 'DELETE',
                 headers: getSbHeaders()
             });
-            if (res.ok) showToast("Все данные из облака удалены! 🗑️");
+            if (res.ok) showToast("Твои данные очищены! 🗑️");
         } catch (e) {
             showToast("Нет связи с облаком");
         }
@@ -674,9 +756,8 @@
 
     async function sendDailyReport() {
         const token = localStorage.getItem('ds_tg_token');
-        const chatId = localStorage.getItem('ds_tg_chatid');
-        if (!token || !chatId) {
-            showToast("Сначала впиши Token и Chat ID!");
+        if (!token || !currentUid) {
+            showToast("Впиши Bot Token и свой ID!");
             return;
         }
         const doneCount = state.habits.filter(h => h.done).length;
@@ -695,7 +776,7 @@
         const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: chatId, text: text })
+            body: JSON.stringify({ chat_id: currentUid, text: text })
         });
         if (res.ok) showToast("Отчёт отправлен в Telegram!");
         else showToast("Ошибка отправки: проверь Token/ID");
