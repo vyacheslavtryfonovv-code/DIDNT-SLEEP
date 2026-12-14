@@ -8,6 +8,7 @@
     <meta name="apple-mobile-web-app-title" content="DIDN'T SLEEP">
     <link rel="manifest" href="manifest.json">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <title>DIDN'T SLEEP — Life OS</title>
     <style>
         :root {
@@ -293,6 +294,15 @@
             justify-content: center;
             padding: 24px;
         }
+        .cat-pill {
+            display: inline-block;
+            background: #222226;
+            color: #d4d4d8;
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 10px;
+            margin-right: 6px;
+        }
     </style>
 </head>
 <body>
@@ -398,17 +408,46 @@
     <div id="tab-finance" class="section">
         <div class="card">
             <div class="card-title"><span>Доходы и расходы (+10 XP)</span></div>
-            <select id="fin-type">
-                <option value="expense">Расход (- €)</option>
-                <option value="income">Доход (+ €)</option>
-                <option value="debt">Выплата долга (- €)</option>
-            </select>
+            <div class="grid-2">
+                <select id="fin-type">
+                    <option value="expense">Расход (- €)</option>
+                    <option value="income">Доход (+ €)</option>
+                    <option value="debt">Выплата долга (- €)</option>
+                </select>
+                <select id="fin-category">
+                    <option value="Еда">Еда</option>
+                    <option value="Транспорт">Транспорт</option>
+                    <option value="Музыка">Музыка</option>
+                    <option value="Подписки">Подписки</option>
+                    <option value="Здоровье">Здоровье</option>
+                    <option value="Долги">Долги</option>
+                    <option value="Другое">Другое</option>
+                </select>
+            </div>
             <div class="grid-2">
                 <input type="number" step="0.01" id="fin-amount" placeholder="Сумма в €">
                 <input type="text" id="fin-title" placeholder="На что / Откуда">
             </div>
             <button class="btn" onclick="addFinance()">Записать операцию</button>
         </div>
+
+        <div class="card">
+            <div class="card-title">
+                <span>Куда уходят €</span>
+                <select id="fin-period" onchange="renderAll()" style="width:auto;margin:0;padding:4px 8px;font-size:11px;">
+                    <option value="all">Всё время</option>
+                    <option value="30d">30 дней</option>
+                    <option value="7d">7 дней</option>
+                </select>
+            </div>
+            <div style="position:relative;height:210px;width:100%;">
+                <canvas id="expensesChart"></canvas>
+            </div>
+            <div id="expenses-empty" style="display:none;color:var(--muted);font-size:13px;text-align:center;padding:24px 0;">
+                Пока нет расходов для графика
+            </div>
+        </div>
+
         <div class="card">
             <div class="card-title">История операций</div>
             <div id="finance-list"></div>
@@ -441,6 +480,7 @@
 <script>
     const SUPABASE_URL = "https://pwymdtcbnktsyhmxghio.supabase.co";
     const SUPABASE_KEY = "sb_publishable_OXg1z5tVos7P7Q2AUYHSXw_xzBEnEiM";
+    let expensesChartInstance = null;
 
     function resolveUserId() {
         const params = new URLSearchParams(window.location.search);
@@ -706,16 +746,19 @@
 
     async function addFinance() {
         const type = document.getElementById('fin-type').value;
+        const selectedCat = document.getElementById('fin-category').value;
         const amount = parseFloat(document.getElementById('fin-amount').value);
         const title = document.getElementById('fin-title').value.trim() || 'Операция';
         if (!amount) return;
 
         const signedAmount = type === 'income' ? Math.abs(amount) : -Math.abs(amount);
+        const categoryTag = type === 'income' ? 'Доход' : (type === 'debt' ? 'Долги' : selectedCat);
+
         await pushToCloud({
             category: 'finance',
             title: title,
             amount: signedAmount,
-            extra_text: type,
+            extra_text: categoryTag,
             xp: 10
         });
 
@@ -723,6 +766,93 @@
         document.getElementById('fin-amount').value = '';
         document.getElementById('fin-title').value = '';
         showToast("+10 XP · Записано!");
+    }
+
+    function filterByPeriod(items, period) {
+        if (period === 'all') return items;
+        const days = period === '7d' ? 7 : 30;
+        const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+        return items.filter(i => {
+            const t = i.created_at ? new Date(i.created_at).getTime() : Date.now();
+            return t >= cutoff;
+        });
+    }
+
+    function renderExpensesChart(financeItems) {
+        const canvas = document.getElementById('expensesChart');
+        const emptyEl = document.getElementById('expenses-empty');
+        if (!canvas || typeof Chart === 'undefined') return;
+
+        const period = document.getElementById('fin-period')?.value || 'all';
+        const scoped = filterByPeriod(financeItems, period);
+
+        const totals = {};
+        scoped.forEach(item => {
+            const amt = parseFloat(item.amount) || 0;
+            if (amt >= 0) return;
+            const cat = item.extra_text && item.extra_text !== 'tg' && item.extra_text !== 'expense' && item.extra_text !== 'income'
+                ? item.extra_text
+                : (item.extra_text === 'debt' ? 'Долги' : 'Другое');
+            totals[cat] = (totals[cat] || 0) + Math.abs(amt);
+        });
+
+        const labels = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
+        const values = labels.map(k => Number(totals[k].toFixed(2)));
+
+        if (!values.length) {
+            canvas.style.display = 'none';
+            if (emptyEl) emptyEl.style.display = 'block';
+            if (expensesChartInstance) {
+                expensesChartInstance.destroy();
+                expensesChartInstance = null;
+            }
+            return;
+        }
+
+        canvas.style.display = 'block';
+        if (emptyEl) emptyEl.style.display = 'none';
+
+        const palette = ['#ef4444', '#f97316', '#eab308', '#10b981', '#3b82f6', '#a855f7', '#71717a'];
+
+        if (expensesChartInstance) expensesChartInstance.destroy();
+        expensesChartInstance = new Chart(canvas.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels,
+                datasets: [{
+                    data: values,
+                    backgroundColor: labels.map((_, idx) => palette[idx % palette.length]),
+                    borderColor: '#141417',
+                    borderWidth: 3,
+                    hoverOffset: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '66%',
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: {
+                            color: '#e4e4e7',
+                            font: { size: 12 },
+                            padding: 10,
+                            usePointStyle: true
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const sum = ctx.dataset.data.reduce((a, b) => a + b, 0) || 1;
+                                const pct = Math.round((ctx.raw / sum) * 100);
+                                return ` ${ctx.raw.toFixed(2)} € (${pct}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     async function saveMusicEntry() {
@@ -762,15 +892,10 @@
         }
         const doneCount = state.habits.filter(h => h.done).length;
         const lvl = Math.floor(state.xp / 100) + 1;
-        const text = `⚡ DIDN'T SLEEP — Отчёт дня
-
-` +
-                     `🏆 Уровень: LVL ${lvl} (${state.xp} XP)
-` +
-                     `🔥 Привычки: ${doneCount} из ${state.habits.length}
-` +
-                     `💶 Баланс: ${document.getElementById('home-balance').innerText}
-` +
+        const text = `⚡ DIDN'T SLEEP — Отчёт дня\n\n` +
+                     `🏆 Уровень: LVL ${lvl} (${state.xp} XP)\n` +
+                     `🔥 Привычки: ${doneCount} из ${state.habits.length}\n` +
+                     `💶 Баланс: ${document.getElementById('home-balance').innerText}\n` +
                      `⚖️ Вес: ${document.getElementById('home-weight').innerText}`;
 
         const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -806,11 +931,17 @@
         const finItems = state.cloudItems.filter(i => i.category === 'finance');
         const balance = finItems.reduce((sum, i) => sum + (parseFloat(i.amount) || 0), 0);
         document.getElementById('home-balance').innerText = `${balance.toFixed(2)} €`;
-        document.getElementById('finance-list').innerHTML = finItems.map(f => `
+        renderExpensesChart(finItems);
+
+        document.getElementById('finance-list').innerHTML = finItems.map(f => {
+            const tag = f.extra_text && !['tg', 'expense', 'income', 'debt'].includes(f.extra_text) ? f.extra_text : '';
+            return `
             <div class="item-row">
                 <div>
                     <div style="font-weight:600;font-size:14px">${f.title}</div>
-                    <div style="font-size:11px;color:var(--muted)">${new Date(f.created_at).toLocaleDateString('ru-RU')}</div>
+                    <div style="font-size:11px;color:var(--muted);margin-top:2px">
+                        ${tag ? `<span class="cat-pill">${tag}</span>` : ''}${new Date(f.created_at).toLocaleDateString('ru-RU')}
+                    </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px">
                     <div style="font-weight:700;color:${f.amount >= 0 ? 'var(--green)' : 'var(--red)'}">
@@ -819,7 +950,7 @@
                     <button class="btn-del-small" onclick="deleteCloudItem(${f.id})">✕</button>
                 </div>
             </div>
-        `).join('') || '<div style="color:var(--muted);font-size:13px">Операций пока нет</div>';
+        `}).join('') || '<div style="color:var(--muted);font-size:13px">Операций пока нет</div>';
 
         const bodyItems = state.cloudItems.filter(i => i.category === 'body');
         const lastWeight = bodyItems.find(b => b.amount);
