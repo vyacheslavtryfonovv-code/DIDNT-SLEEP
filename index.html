@@ -303,6 +303,90 @@
             font-size: 10px;
             margin-right: 6px;
         }
+            .drawer-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(4px);
+            z-index: 250;
+            display: none;
+        }
+        .drawer-backdrop.open {
+            display: block;
+        }
+        .side-drawer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: min(290px, 82vw);
+            background: #141417;
+            border-right: 1px solid var(--card-border);
+            z-index: 300;
+            padding: calc(18px + env(safe-area-inset-top, 0px)) 16px 24px;
+            transform: translateX(-100%);
+            transition: transform 0.22s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .side-drawer.open {
+            transform: translateX(0);
+        }
+        .drawer-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-bottom: 12px;
+            margin-bottom: 6px;
+            border-bottom: 1px solid var(--card-border);
+        }
+        .drawer-close {
+            background: #1f1f24;
+            border: 1px solid var(--card-border);
+            color: var(--text);
+            width: 32px;
+            height: 32px;
+            border-radius: 9px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .drawer-item {
+            width: 100%;
+            background: #0d0d10;
+            border: 1px solid var(--card-border);
+            color: var(--text);
+            padding: 13px 14px;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            text-align: left;
+        }
+        .drawer-item.active {
+            border-color: #ffffff;
+            background: #1c1c21;
+        }
+        .drawer-arrow {
+            color: var(--muted);
+            font-size: 18px;
+        }
+        .drawer-divider {
+            height: 1px;
+            background: var(--card-border);
+            margin: 6px 0;
+        }
+        .drawer-label {
+            font-size: 11px;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            padding: 0 4px;
+        }
+
     </style>
 </head>
 <body>
@@ -435,13 +519,18 @@
             <div class="card-title">
                 <span>Куда уходят €</span>
                 <select id="fin-period" onchange="renderAll()" style="width:auto;margin:0;padding:4px 8px;font-size:11px;">
+                    <option value="month">Этот месяц</option>
                     <option value="all">Всё время</option>
                     <option value="30d">30 дней</option>
                     <option value="7d">7 дней</option>
                 </select>
             </div>
-            <div style="position:relative;height:210px;width:100%;">
+            <div id="chart-wrap" onclick="toggleChartPeriod()" style="position:relative;height:210px;width:100%;cursor:pointer;" title="Нажми, чтобы переключить период">
                 <canvas id="expensesChart"></canvas>
+                <div id="chart-center-label" style="position:absolute;top:50%;left:32%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;line-height:1.2;">
+                    <div id="chart-center-sum" style="font-size:18px;font-weight:800;color:#fff;">0.00 €</div>
+                    <div id="chart-center-sub" style="font-size:10px;color:var(--muted);margin-top:2px;">За месяц</div>
+                </div>
             </div>
             <div id="expenses-empty" style="display:none;color:var(--muted);font-size:13px;text-align:center;padding:24px 0;">
                 Пока нет расходов для графика
@@ -451,6 +540,23 @@
         <div class="card">
             <div class="card-title">История операций</div>
             <div id="finance-list"></div>
+        </div>
+    </div>
+
+    <!-- ИДЕИ (ПЛАНЫ) -->
+    <div id="tab-ideas" class="section">
+        <div class="card">
+            <div class="card-title">Новая идея или план (+15 XP)</div>
+            <input type="text" id="new-idea-title" placeholder="Например: Снять сниппет / Разобрать сведение / Заехать в студию">
+            <input type="text" id="new-idea-note" placeholder="Короткая заметка или план шагов (необязательно)">
+            <button class="btn" onclick="addIdea()">Добавить идею</button>
+        </div>
+        <div class="card">
+            <div class="card-title">
+                <span>Список идей и планов</span>
+                <span id="ideas-stat">0/0</span>
+            </div>
+            <div id="ideas-list"></div>
         </div>
     </div>
 
@@ -469,12 +575,48 @@
 
 </div>
 
+<div id="drawer-backdrop" class="drawer-backdrop" onclick="toggleDrawer(false)"></div>
+<aside id="side-drawer" class="side-drawer" aria-label="Меню разделов">
+    <div class="drawer-head">
+        <div>
+            <div style="font-weight:800;font-size:16px">Меню разделов</div>
+            <div style="font-size:11px;color:var(--muted)">Дополнительные экраны DS</div>
+        </div>
+        <button class="drawer-close" onclick="toggleDrawer(false)">✕</button>
+    </div>
+    <button class="drawer-item" data-tab="ideas" onclick="selectTab('ideas', this)">
+        <span>💡 Идеи (Планы)</span>
+        <span class="drawer-arrow">›</span>
+    </button>
+    <button class="drawer-item" data-tab="body" onclick="selectTab('body', this)">
+        <span>💪 Тело</span>
+        <span class="drawer-arrow">›</span>
+    </button>
+    <button class="drawer-item" data-tab="music" onclick="selectTab('music', this)">
+        <span>🎧 Музыка</span>
+        <span class="drawer-arrow">›</span>
+    </button>
+    <div class="drawer-divider"></div>
+    <div class="drawer-label">Основные</div>
+    <button class="drawer-item" data-tab="home" onclick="selectTab('home', this)">
+        <span>⚡ Главная</span>
+        <span class="drawer-arrow">›</span>
+    </button>
+    <button class="drawer-item" data-tab="habits" onclick="selectTab('habits', this)">
+        <span>🔥 Привычки</span>
+        <span class="drawer-arrow">›</span>
+    </button>
+    <button class="drawer-item" data-tab="finance" onclick="selectTab('finance', this)">
+        <span>💶 Финансы</span>
+        <span class="drawer-arrow">›</span>
+    </button>
+</aside>
+
 <div class="nav">
-    <button class="nav-btn active" onclick="switchTab('home', this)"><span class="nav-icon">⚡</span><span>Главная</span></button>
-    <button class="nav-btn" onclick="switchTab('habits', this)"><span class="nav-icon">🔥</span><span>Привычки</span></button>
-    <button class="nav-btn" onclick="switchTab('body', this)"><span class="nav-icon">💪</span><span>Тело</span></button>
-    <button class="nav-btn" onclick="switchTab('finance', this)"><span class="nav-icon">💶</span><span>Финансы</span></button>
-    <button class="nav-btn" onclick="switchTab('music', this)"><span class="nav-icon">🎧</span><span>Музыка</span></button>
+    <button class="nav-btn active" data-tab="home" onclick="selectTab('home', this)"><span class="nav-icon">⚡</span><span>Главная</span></button>
+    <button class="nav-btn" data-tab="habits" onclick="selectTab('habits', this)"><span class="nav-icon">🔥</span><span>Привычки</span></button>
+    <button class="nav-btn" data-tab="finance" onclick="selectTab('finance', this)"><span class="nav-icon">💶</span><span>Финансы</span></button>
+    <button class="nav-btn" id="btn-open-menu" onclick="toggleDrawer(true)"><span class="nav-icon">☰</span><span>Меню</span></button>
 </div>
 
 <script>
@@ -590,11 +732,86 @@
         showToast("Профиль обновлён!");
     }
 
-    function switchTab(tab, el) {
+    function toggleDrawer(open) {
+        const backdrop = document.getElementById('drawer-backdrop');
+        const drawer = document.getElementById('side-drawer');
+        if (!backdrop || !drawer) return;
+        if (open) {
+            backdrop.classList.add('open');
+            drawer.classList.add('open');
+        } else {
+            backdrop.classList.remove('open');
+            drawer.classList.remove('open');
+        }
+    }
+
+    function selectTab(tab, el) {
         document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-        document.getElementById('tab-' + tab).classList.add('active');
-        el.classList.add('active');
+        const target = document.getElementById('tab-' + tab);
+        if (target) target.classList.add('active');
+
+        document.querySelectorAll('.nav-btn[data-tab]').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        });
+        document.querySelectorAll('.drawer-item[data-tab]').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        });
+
+        const menuBtn = document.getElementById('btn-open-menu');
+        const secondaryTabs = ['ideas', 'body', 'music'];
+        if (menuBtn) {
+            menuBtn.classList.toggle('active', secondaryTabs.includes(tab));
+        }
+        toggleDrawer(false);
+    }
+
+    function getDoneIdeasSet() {
+        const key = `ds_done_ideas_${currentUid || 'guest'}`;
+        try {
+            return new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+        } catch (e) {
+            return new Set();
+        }
+    }
+
+    function saveDoneIdeasSet(setObj) {
+        const key = `ds_done_ideas_${currentUid || 'guest'}`;
+        localStorage.setItem(key, JSON.stringify(Array.from(setObj)));
+    }
+
+    async function addIdea() {
+        const titleInp = document.getElementById('new-idea-title');
+        const noteInp = document.getElementById('new-idea-note');
+        const title = titleInp.value.trim();
+        const note = noteInp.value.trim();
+        if (!title) return;
+
+        await pushToCloud({
+            category: 'ideas',
+            title: title,
+            extra_text: note,
+            xp: 15
+        });
+
+        addXP(15);
+        titleInp.value = '';
+        noteInp.value = '';
+        showToast("+15 XP · Идея сохранена!");
+    }
+
+    function toggleIdeaDone(id) {
+        const doneSet = getDoneIdeasSet();
+        const keyId = String(id);
+        if (doneSet.has(keyId)) {
+            doneSet.delete(keyId);
+            state.xp = Math.max(0, state.xp - 15);
+        } else {
+            doneSet.add(keyId);
+            state.xp += 15;
+            showToast("+15 XP · План выполнен!");
+        }
+        saveDoneIdeasSet(doneSet);
+        saveState();
     }
 
     function addXP(points) {
@@ -768,8 +985,30 @@
         showToast("+10 XP · Записано!");
     }
 
+    function toggleChartPeriod() {
+        const sel = document.getElementById('fin-period');
+        if (!sel) return;
+        sel.value = sel.value === 'month' ? 'all' : 'month';
+        renderAll();
+    }
+
+    function getPeriodLabel(period) {
+        if (period === 'month') return 'За месяц';
+        if (period === '7d') return 'За 7 дней';
+        if (period === '30d') return 'За 30 дней';
+        return 'Всё время';
+    }
+
     function filterByPeriod(items, period) {
         if (period === 'all') return items;
+        if (period === 'month') {
+            const now = new Date();
+            return items.filter(i => {
+                if (!i.created_at) return true;
+                const d = new Date(i.created_at);
+                return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+            });
+        }
         const days = period === '7d' ? 7 : 30;
         const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
         return items.filter(i => {
@@ -781,26 +1020,36 @@
     function renderExpensesChart(financeItems) {
         const canvas = document.getElementById('expensesChart');
         const emptyEl = document.getElementById('expenses-empty');
+        const centerBox = document.getElementById('chart-center-label');
+        const centerSum = document.getElementById('chart-center-sum');
+        const centerSub = document.getElementById('chart-center-sub');
         if (!canvas || typeof Chart === 'undefined') return;
 
-        const period = document.getElementById('fin-period')?.value || 'all';
+        const period = document.getElementById('fin-period')?.value || 'month';
         const scoped = filterByPeriod(financeItems, period);
 
         const totals = {};
+        let totalSpent = 0;
         scoped.forEach(item => {
             const amt = parseFloat(item.amount) || 0;
             if (amt >= 0) return;
             const cat = item.extra_text && item.extra_text !== 'tg' && item.extra_text !== 'expense' && item.extra_text !== 'income'
                 ? item.extra_text
                 : (item.extra_text === 'debt' ? 'Долги' : 'Другое');
-            totals[cat] = (totals[cat] || 0) + Math.abs(amt);
+            const absAmt = Math.abs(amt);
+            totals[cat] = (totals[cat] || 0) + absAmt;
+            totalSpent += absAmt;
         });
 
         const labels = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
         const values = labels.map(k => Number(totals[k].toFixed(2)));
 
+        if (centerSum) centerSum.innerText = `${totalSpent.toFixed(2)} €`;
+        if (centerSub) centerSub.innerText = getPeriodLabel(period);
+
         if (!values.length) {
             canvas.style.display = 'none';
+            if (centerBox) centerBox.style.display = 'none';
             if (emptyEl) emptyEl.style.display = 'block';
             if (expensesChartInstance) {
                 expensesChartInstance.destroy();
@@ -810,6 +1059,7 @@
         }
 
         canvas.style.display = 'block';
+        if (centerBox) centerBox.style.display = 'block';
         if (emptyEl) emptyEl.style.display = 'none';
 
         const palette = ['#ef4444', '#f97316', '#eab308', '#10b981', '#3b82f6', '#a855f7', '#71717a'];
@@ -984,6 +1234,31 @@
                 ${m.file_url ? `<audio controls src="${m.file_url}"></audio>` : ''}
             </div>
         `).join('');
+
+        const ideaItems = state.cloudItems.filter(i => i.category === 'ideas');
+        const doneIdeasSet = getDoneIdeasSet();
+        const doneIdeasCount = ideaItems.filter(it => doneIdeasSet.has(String(it.id))).length;
+        const ideasStatEl = document.getElementById('ideas-stat');
+        if (ideasStatEl) ideasStatEl.innerText = `${doneIdeasCount}/${ideaItems.length}`;
+        const ideasListEl = document.getElementById('ideas-list');
+        if (ideasListEl) {
+            ideasListEl.innerHTML = ideaItems.map(it => {
+                const isDone = doneIdeasSet.has(String(it.id));
+                return `
+                <div class="item-row">
+                    <div style="padding-right:10px">
+                        <div style="font-weight:600;font-size:14px;${isDone ? 'text-decoration:line-through;color:var(--muted)' : ''}">${it.title}</div>
+                        <div style="font-size:11px;color:var(--muted);margin-top:2px">
+                            ${it.extra_text ? `<span class="cat-pill">${it.extra_text}</span>` : ''}${new Date(it.created_at).toLocaleDateString('ru-RU')}
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+                        <div class="habit-check ${isDone ? 'done' : ''}" onclick="toggleIdeaDone('${it.id}')">${isDone ? '✓' : ''}</div>
+                        <button class="btn-del-small" onclick="deleteCloudItem(${it.id})">✕</button>
+                    </div>
+                </div>
+            `}).join('') || '<div style="color:var(--muted);font-size:13px">Идей пока нет — напиши в ТГ «идея: ...» или добавь выше</div>';
+        }
     }
 </script>
 </body>
