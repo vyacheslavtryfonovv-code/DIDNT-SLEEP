@@ -448,6 +448,102 @@
             letter-spacing: 0.7px;
             padding: 0 4px;
         }
+
+        .quit-hero {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(168, 85, 247, 0.14));
+            border: 1px solid rgba(16, 185, 129, 0.32);
+            border-radius: 16px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+        .quit-hero-badge {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            color: #6ee7b7;
+            background: rgba(16, 185, 129, 0.16);
+            padding: 3px 8px;
+            border-radius: 999px;
+            margin-bottom: 6px;
+        }
+        .quit-quote {
+            font-size: 13px;
+            color: #f4f4f5;
+            line-height: 1.45;
+            font-weight: 500;
+        }
+        .preset-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            margin-bottom: 12px;
+        }
+        .preset-chip {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--card-border-strong);
+            color: #e4e4e7;
+            border-radius: 999px;
+            padding: 6px 11px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .preset-chip:hover, .preset-chip.selected {
+            background: rgba(16, 185, 129, 0.18);
+            border-color: rgba(16, 185, 129, 0.65);
+            color: #a7f3d0;
+        }
+        .quit-tracker-card {
+            background: rgba(13, 17, 23, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 16px;
+            padding: 14px;
+            margin-top: 12px;
+        }
+        .streak-calendar {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 6px;
+            margin-top: 10px;
+        }
+        .cal-cell {
+            aspect-ratio: 1;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: var(--muted);
+        }
+        .cal-cell.clean {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(16, 185, 129, 0.12));
+            border-color: rgba(16, 185, 129, 0.55);
+            color: #ecfdf5;
+            font-weight: 700;
+        }
+        .cal-cell.today {
+            box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.75);
+        }
+        .milestone-bar {
+            height: 6px;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 999px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+        .milestone-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #10b981, #38bdf8, #a855f7);
+            border-radius: 999px;
+            transition: width 0.3s ease;
+        }
     </style>
 </head>
 <body>
@@ -530,6 +626,27 @@
         <div class="card">
             <div class="card-title">Трекер на сегодня</div>
             <div id="habits-full-list"></div>
+        </div>
+
+        <div class="card" id="quit-habits-section">
+            <div class="card-title">
+                <span>🛡️ Анти-привычки и календарь серии</span>
+                <span id="quit-habits-stat">0 активных</span>
+            </div>
+            <div class="quit-hero">
+                <div class="quit-hero-badge">🔥 Фокус и самоконтроль</div>
+                <div class="quit-quote" id="quit-motto">Каждый чистый день закрепляет новую привычку. Ты управляешь временем, а не оно тобой.</div>
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Выбери готовый вариант или впиши свой:</div>
+            <div class="preset-chips" id="quit-preset-chips">
+                <button type="button" class="preset-chip" onclick="pickQuitPreset('Не играю в игры', this)">🎮 Не играю в игры</button>
+                <button type="button" class="preset-chip" onclick="pickQuitPreset('Без сладкого', this)">🍬 Без сладкого</button>
+                <button type="button" class="preset-chip" onclick="pickQuitPreset('Без залипания в соцсети', this)">📵 Без соцсетей</button>
+                <button type="button" class="preset-chip" onclick="pickQuitPreset('Не курю', this)">🚭 Не курю</button>
+            </div>
+            <input type="text" id="new-quit-input" placeholder="Своя цель, напр.: Не играю после 22:00">
+            <button class="btn" onclick="addQuitHabit()">Начать отсчёт дней</button>
+            <div id="quit-habits-list"></div>
         </div>
     </div>
 
@@ -873,6 +990,101 @@
         }
         saveDoneIdeasSet(doneSet);
         saveState();
+    }
+
+    function parseQuitMeta(item) {
+        let sinceIso = item.created_at || new Date().toISOString();
+        let note = '';
+        if (item.extra_text) {
+            try {
+                const parsed = JSON.parse(item.extra_text);
+                if (parsed && typeof parsed === 'object') {
+                    if (parsed.since) sinceIso = parsed.since;
+                    if (parsed.note) note = parsed.note;
+                } else {
+                    note = String(item.extra_text);
+                }
+            } catch (e) {
+                note = String(item.extra_text);
+            }
+        }
+        const startMs = new Date(sinceIso).getTime();
+        const safeStartMs = Number.isFinite(startMs) ? startMs : Date.now();
+        const days = Math.max(0, Math.floor((Date.now() - safeStartMs) / (24 * 60 * 60 * 1000)));
+        return { sinceIso, note, days };
+    }
+
+    function pickQuitPreset(label, btnEl) {
+        const inp = document.getElementById('new-quit-input');
+        if (inp) inp.value = label;
+        document.querySelectorAll('#quit-preset-chips .preset-chip').forEach(c => c.classList.remove('selected'));
+        if (btnEl) btnEl.classList.add('selected');
+    }
+
+    function getMotivationForDays(days) {
+        if (days <= 0) return "День 1 — самый важный старт. Сделай первый чистый день!";
+        if (days < 3) return `Ты молодец! Уже ${days} дн. без срыва — мозг перестраивается.`;
+        if (days < 7) return `Сильный темп! ${days} дн. подряд — ты уже на пути к первой неделе.`;
+        if (days < 14) return `Неделя пройдена и идёшь дальше (${days} дн.) — дисциплина начинает работать на тебя.`;
+        return `Впечатляющая серия: ${days} дн.! Не сбавляй обороты.`;
+    }
+
+    function buildStreakCalendarHtml(sinceIso, days) {
+        const totalCells = Math.max(14, Math.min(28, Math.ceil((days + 1) / 7) * 7));
+        const startDate = new Date(sinceIso);
+        const startMidnight = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()).getTime();
+        const now = new Date();
+        const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const dayMs = 24 * 60 * 60 * 1000;
+
+        let cells = '';
+        for (let i = 0; i < totalCells; i++) {
+            const cellDate = new Date(startMidnight + i * dayMs);
+            const cellMidnight = new Date(cellDate.getFullYear(), cellDate.getMonth(), cellDate.getDate()).getTime();
+            const isClean = cellMidnight <= todayMidnight;
+            const isToday = cellMidnight === todayMidnight;
+            const dayNum = cellDate.getDate();
+            cells += `<div class="cal-cell ${isClean ? 'clean' : ''} ${isToday ? 'today' : ''}" title="${cellDate.toLocaleDateString('ru-RU')}">${isClean ? '✓' : '·'}<span>${dayNum}</span></div>`;
+        }
+        return `<div class="streak-calendar">${cells}</div>`;
+    }
+
+    async function addQuitHabit() {
+        const inp = document.getElementById('new-quit-input');
+        const title = inp ? inp.value.trim() : '';
+        if (!title) return;
+        const nowIso = new Date().toISOString();
+        await pushToCloud({
+            category: 'quit_habit',
+            title: title,
+            amount: 0,
+            extra_text: JSON.stringify({ since: nowIso }),
+            xp: 15
+        });
+        addXP(15);
+        inp.value = '';
+        document.querySelectorAll('#quit-preset-chips .preset-chip').forEach(c => c.classList.remove('selected'));
+        showToast("+15 XP · Отсчёт начат!");
+    }
+
+    async function resetQuitHabit(id) {
+        const item = state.cloudItems.find(i => String(i.id) === String(id));
+        if (!item) return;
+        const nowIso = new Date().toISOString();
+        const updatedExtra = JSON.stringify({ since: nowIso, reset_at: nowIso });
+        item.extra_text = updatedExtra;
+        item.amount = 0;
+        saveState();
+        showToast("Счётчик обнулён — начинаем заново!");
+        try {
+            await fetch(`${SUPABASE_URL}/rest/v1/ds_items?id=eq.${id}&user_id=eq.${encodeURIComponent(currentUid)}`, {
+                method: 'PATCH',
+                headers: getSbHeaders({ 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }),
+                body: JSON.stringify({ amount: 0, extra_text: updatedExtra })
+            });
+        } catch (e) {
+            // keep local state even if offline
+        }
     }
 
     function addXP(points) {
@@ -1319,6 +1531,44 @@
                     </div>
                 </div>
             `}).join('') || '<div style="color:var(--muted);font-size:13px">Идей пока нет — напиши в ТГ «идея: ...» или добавь выше</div>';
+        }
+
+        const quitItems = state.cloudItems.filter(i => i.category === 'quit_habit');
+        const quitStatEl = document.getElementById('quit-habits-stat');
+        if (quitStatEl) quitStatEl.innerText = `${quitItems.length} активных`;
+        const mottoEl = document.getElementById('quit-motto');
+        const quitListEl = document.getElementById('quit-habits-list');
+        if (quitListEl) {
+            if (quitItems.length && mottoEl) {
+                const topDays = Math.max(...quitItems.map(item => parseQuitMeta(item).days));
+                mottoEl.innerText = getMotivationForDays(topDays);
+            }
+            quitListEl.innerHTML = quitItems.map(q => {
+                const meta = parseQuitMeta(q);
+                const dayWord = meta.days === 1 ? 'день' : ([2, 3, 4].includes(meta.days % 10) && ![12, 13, 14].includes(meta.days % 100) ? 'дня' : 'дней');
+                const nextGoal = meta.days < 7 ? 7 : (meta.days < 14 ? 14 : (meta.days < 30 ? 30 : 60));
+                const pct = Math.min(100, Math.round((meta.days / nextGoal) * 100));
+                return `
+                <div class="quit-tracker-card">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                        <div>
+                            <div style="font-weight:800;font-size:15px">${q.title}</div>
+                            <div style="font-size:13px;color:var(--green);font-weight:700;margin-top:3px">
+                                Ты молодец · ${meta.days} ${dayWord} без срыва
+                            </div>
+                            <div style="font-size:11px;color:var(--muted);margin-top:2px">
+                                Старт: ${new Date(meta.sinceIso).toLocaleDateString('ru-RU')} · Цель: ${nextGoal} дн. (${pct}%)
+                            </div>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                            <button class="btn btn-outline" style="width:auto;padding:6px 10px;font-size:11px;margin:0" onclick="resetQuitHabit('${q.id}')">Сброс</button>
+                            <button class="btn-del-small" onclick="deleteCloudItem(${q.id})">✕</button>
+                        </div>
+                    </div>
+                    <div class="milestone-bar"><div class="milestone-fill" style="width:${pct}%"></div></div>
+                    ${buildStreakCalendarHtml(meta.sinceIso, meta.days)}
+                </div>
+            `}).join('') || '<div style="color:var(--muted);font-size:13px">Выбери привычку выше или напиши свою, чтобы запустить календарь дней</div>';
         }
     }
 </script>
